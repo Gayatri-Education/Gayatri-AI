@@ -1,6 +1,6 @@
 # 🤖 Gayatri AI
 
-> A powerful, privacy-first desktop AI assistant 
+> A powerful, privacy-first desktop AI assistant
 
 ---
 
@@ -177,4 +177,3 @@ Access the web interface at `http://localhost:8080`.
 ### 3. Cloud Dynamic Port Binding
 
 The application automatically reads the `PORT` environment variable provided by container platforms, binding to `0.0.0.0:${PORT:-8080}` and running in web mode (`ft.AppView.WEB_BROWSER`).
-
