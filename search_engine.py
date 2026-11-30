@@ -300,6 +300,10 @@ def fetch_doc(url: str) -> PageDoc:
 
 def gather_internal(base_url: str, html: str, max_links: int = None) -> list[str]:
     cap = max_links if max_links is not None else config.MAX_INTERNAL_LINKS
+
+    if cap <= 0:
+        return []
+
     soup = BeautifulSoup(html, "html.parser")
     links = []
     seen = set()
@@ -307,7 +311,7 @@ def gather_internal(base_url: str, html: str, max_links: int = None) -> list[str
     for a in soup.find_all("a", href=True):
         href = urljoin(base_url, a["href"])
         parsed = urlparse(href)
-        if parsed.scheme not in ("http", "https"):
+        if parsed.scheme not in ("http", "https"):  
             continue
         href = href.split("#")[0]
         if href in seen or href == base_url:
