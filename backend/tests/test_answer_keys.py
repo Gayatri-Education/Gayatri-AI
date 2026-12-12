@@ -158,3 +158,62 @@ def test_multiple_accepted_keys_score_either_choice_and_snapshot_is_immutable(
     assert result["raw_score"] == 4
     reviewed = next(q for q in result["questions"] if q["id"] == qid)
     assert reviewed["accepted_options"] == ["A", "B"]
+
+
+@pytest.mark.parametrize("changed_field", ["text", "options"])
+def test_stale_review_is_excluded_from_new_mocks_and_practice_grading(
+    client, exam, changed_field
+):
+    user = register(client)
+    with SessionLocal() as db:
+        db.get(User, user["id"]).role = "admin"
+        question_id = db.scalar(
+            select(Question.id).where(Question.subject == "Physics")
+        )
+        db.commit()
+    review = client.put(
+        f"/api/admin/questions/{question_id}/review",
+        json={
+            "correct_option": "A",
+            "accepted_options": ["A", "B"],
+            "answer_key_source": "Published fixture answer key",
+            "explanation": "Either A or B is accepted for the original question.",
+            "confirm_source_reviewed": True,
+            "version": 1,
+        },
+    )
+    assert review.status_code == 200
+
+    with SessionLocal() as db:
+        question = db.get(Question, question_id)
+        if changed_field == "text":
+            question.text += " Revised after approval."
+        else:
+            options = json.loads(question.options_json)
+            options["A"], options["C"] = options["C"], options["A"]
+            question.options_json = json.dumps(options)
+        db.commit()
+
+    entry = next(row for row in client.get("/api/exams").json() if row["id"] == exam)
+    physics = next(
+        section for section in entry["sections"] if section["subject"] == "Physics"
+    )
+    assert physics["approved_count"] == 0
+    assert not entry["mock_ready"]
+    mock = client.post("/api/attempts", json={"exam_id": exam, "mode": "mock"})
+    assert mock.status_code == 409
+
+    practice = client.post("/api/attempts", json={"exam_id": exam, "mode": "practice"})
+    assert practice.status_code == 201
+    attempt_id = practice.json()["id"]
+    saved = client.put(
+        f"/api/attempts/{attempt_id}/answer",
+        json={"question_id": question_id, "selected_option": "A"},
+    )
+    assert saved.status_code == 200
+    assert client.post(f"/api/attempts/{attempt_id}/submit").status_code == 200
+    result = client.get(f"/api/results/{attempt_id}").json()
+    question = next(item for item in result["questions"] if item["id"] == question_id)
+    assert question["correct_option"] is None
+    assert question["accepted_options"] == []
+    assert result["topic_breakdown"]["Physics"]["ungraded"] == 1

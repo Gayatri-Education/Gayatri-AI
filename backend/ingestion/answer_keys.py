@@ -94,21 +94,36 @@ def import_answer_keys(db, directory=KEY_DIR):
     return report
 
 
+def option_fingerprint(question):
+    options = json.dumps(json.loads(question.options_json), sort_keys=True)
+    return hashlib.sha256(options.encode()).hexdigest()
+
+
 def approved_options(question):
-    """Preserve compatibility with old single-key reviews and reject stale metadata."""
-    if (
-        not question.approved
-        or not question.correct_option
-        or question.correct_option not in "ABCD"
-    ):
+    """Return reviewed choices only while the approval still matches the question."""
+    primary = question.correct_option
+    if not question.approved or primary not in ("A", "B", "C", "D"):
         return []
-    info = json.loads(question.metadata_json).get("approved_answer", {})
-    choices = info.get("accepted_options", [])
+
+    metadata = json.loads(question.metadata_json)
+    if "approved_answer" not in metadata:
+        # Older single-key reviews predate the fingerprint.
+        return [primary]
+    info = metadata["approved_answer"]
+    if not isinstance(info, dict):
+        return []
+    choices = info.get("accepted_options")
     fingerprint = hashlib.sha256(question.text.encode()).hexdigest()
     if (
-        info.get("question_sha256") == fingerprint
-        and question.correct_option in choices
-        and all(k in "ABCD" and len(k) == 1 for k in choices)
+        info.get("question_sha256") != fingerprint
+        or (
+            "options_sha256" in info
+            and info["options_sha256"] != option_fingerprint(question)
+        )
+        or not isinstance(choices, list)
+        or primary not in choices
+        or any(choice not in ("A", "B", "C", "D") for choice in choices)
+        or len(set(choices)) != len(choices)
     ):
-        return choices
-    return [question.correct_option]
+        return []
+    return choices

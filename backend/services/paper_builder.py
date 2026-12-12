@@ -28,6 +28,10 @@ def build_paper(db, exam, user_id, mode, year=None):
         if year:
             query = query.where(Question.year == year)
         candidates = list(db.scalars(query.order_by(Question.id)))
+        if mode == "mock":
+            candidates = [
+                question for question in candidates if approved_options(question)
+            ]
         if len(candidates) < section.num_questions:
             shortages.append(
                 f"{section.section}: need {section.num_questions}, available {len(candidates)}"
@@ -73,7 +77,7 @@ def build_paper(db, exam, user_id, mode, year=None):
         snapshot["options"] = json.loads(q.options_json)
         snapshot["accepted_options"] = approved_options(q)
         snapshot["sourced_answer"] = json.loads(q.metadata_json).get("sourced_answer")
-        if not q.approved:
+        if not snapshot["accepted_options"]:
             snapshot["correct_option"] = None
             snapshot["explanation"] = ""
             snapshot["answer_key_source"] = ""

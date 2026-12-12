@@ -7,9 +7,8 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, Depends, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import select, func, text
+from sqlalchemy import select, func, text, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
-from backend import models
 from backend.config import ROOT, DATA_DIR
 from backend.database import Base, engine, SessionLocal, get_db
 from backend.models import (
@@ -41,6 +40,7 @@ from backend.schemas import (
     AnswerRequest,
     ReviewRequest,
 )
+from backend.ingestion.answer_keys import approved_options, option_fingerprint
 from backend.services.paper_builder import build_paper
 from backend.services.session_manager import lock_attempt
 from backend.services.scoring import finalize
@@ -168,15 +168,14 @@ def exams(db=Depends(get_db)):
         ):
             base = [Question.exam_id == exam.id, Question.subject == bp.section]
             total = db.scalar(select(func.count()).select_from(Question).where(*base))
-            approved = db.scalar(
-                select(func.count())
-                .select_from(Question)
-                .where(
+            reviewed = db.scalars(
+                select(Question).where(
                     *base,
                     Question.approved.is_(True),
                     Question.correct_option.is_not(None),
                 )
             )
+            approved = sum(bool(approved_options(question)) for question in reviewed)
             sections.append(
                 {
                     "subject": bp.section,
@@ -250,7 +249,6 @@ def attempt_view(db, attempt, include_review=False):
                     for key in ["correct_option", "explanation", "answer_key_source"]
                 }
             )
-        if include_review:
             public["accepted_options"] = q.get(
                 "accepted_options", [q["correct_option"]] if q["correct_option"] else []
             )
@@ -456,8 +454,6 @@ def admin_questions(
 def review(
     question_id: int, body: ReviewRequest, user=Depends(admin_user), db=Depends(get_db)
 ):
-    from sqlalchemy import update
-
     if not body.confirm_source_reviewed:
         raise HTTPException(
             422,
@@ -470,6 +466,7 @@ def review(
     metadata["approved_answer"] = {
         "accepted_options": body.accepted_options,
         "question_sha256": hashlib.sha256(q.text.encode()).hexdigest(),
+        "options_sha256": option_fingerprint(q),
         "source": body.answer_key_source,
     }
     values = {
