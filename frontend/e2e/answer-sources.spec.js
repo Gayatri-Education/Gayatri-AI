@@ -6,7 +6,7 @@ test("administrator can inspect sourced keys and conflicts without approving the
   page,
 }) => {
   test.skip(
-    !process.env.PORTAL_E2E_STATE_DIR,
+    process.env.PORTAL_E2E_FULL_DATASET !== "1" || !process.env.PORTAL_E2E_STATE_DIR,
     "Requires an explicitly isolated temporary database",
   );
   const state = path.resolve(process.env.PORTAL_E2E_STATE_DIR);

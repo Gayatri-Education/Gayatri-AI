@@ -3,6 +3,10 @@ import { test, expect } from "@playwright/test";
 test("student completes an image-backed practice attempt and resumes history", async ({
   page,
 }) => {
+  test.skip(
+    process.env.PORTAL_E2E_FULL_DATASET !== "1",
+    "Requires the separately supplied full NEET data package; see docs/NEET_DATA.md",
+  );
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/");
