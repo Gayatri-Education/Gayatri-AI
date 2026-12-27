@@ -1,6 +1,6 @@
 # 🤖 Gayatri AI
 
-> A powerful, privacy-first desktop AI assistant 
+> A powerful, privacy-first desktop AI assistant
 
 ---
 
@@ -13,6 +13,10 @@ This project was developed as part of the **[DBert Internship Program](https://d
 [![DBert Internship Program](https://img.shields.io/badge/DBert-Internship%20Program-blue?style=for-the-badge)](https://dbert.online/)
 
 ---
+
+## NEET Exam Portal
+
+For the separate timed NEET practice app, see the [exam portal guide](docs/EXAM_PORTAL.md).
 
 ## ✨ Features
 

@@ -9,6 +9,14 @@ env/
 ENV/
 .venv/
 
+# Local data and runtime state (provide NEET package separately)
+data/
+var/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite3
+
 # Local backups and exports
 exports/
 *.local-backup
@@ -18,3 +26,12 @@ exports/
 .idea/
 .DS_Store
 Thumbs.db
+.env
+.pytest_cache/
+.coverage
+htmlcov/
+node_modules/
+frontend/dist/
+frontend/test-results/
+frontend/playwright-report/
+*.log
