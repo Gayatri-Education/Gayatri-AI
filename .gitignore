@@ -8,13 +8,37 @@ venv/
 env/
 ENV/
 .venv/
-
 # Local backups and exports
 exports/
 *.local-backup
-
 # IDE and OS files
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
+.env
+.pytest_cache/
+.coverage
+htmlcov/
+node_modules/
+frontend/dist/
+var/
+*.db
+*.db-shm
+*.db-wal
+*.log
+frontend/test-results/
+frontend/playwright-report/
+
+# Local datasets, environments, caches, and generated output
+/data/
+/venv/
+/.venv/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+node_modules/
+dist/
+playwright-report/
+test-results/
+*.sqlite3

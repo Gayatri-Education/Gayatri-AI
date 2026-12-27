@@ -33,3 +33,11 @@ exports/
 .pytest_cache/
 .coverage
 htmlcov/
+legacy/
+frontend/node_modules/
+frontend/dist/
+frontend/test-results/
+frontend/playwright-report/
+**/*.db-shm
+**/*.db-wal
+**/__pycache__/
