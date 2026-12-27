@@ -1,62 +1,77 @@
 import csv
-import shutil
-from pathlib import Path
+import hashlib
+
 import pytest
-from sqlalchemy import select, func
-from backend.config import DATA_DIR
-from backend.database import SessionLocal
-from backend.ingestion.bulk_import import import_neet, validate_package
-from backend.models import Question
+
+from backend.ingestion.bulk_import import COLUMNS, validate_package
 
 
-def test_real_dataset_import_is_complete_and_repeatable():
-    with SessionLocal() as db:
-        assert import_neet(db) == {"validated": 2240, "inserted": 2240, "retained": 0}
-        q = db.scalar(select(Question))
-        q.explanation = "Keep reviewer work"
-        db.commit()
-        assert import_neet(db)["inserted"] == 0
-        assert db.get(Question, q.id).explanation == "Keep reviewer work"
-        assert (
-            db.scalar(
-                select(func.count())
-                .select_from(Question)
-                .where(Question.approved.is_(True))
-            )
-            == 0
-        )
-        assert (
-            db.scalar(
-                select(func.count())
-                .select_from(Question)
-                .where(Question.review_flags != "")
-            )
-            == 633
-        )
-        assert (
-            db.scalar(
-                select(func.count())
-                .select_from(Question)
-                .where(Question.subject == "Biology")
-            )
-            == 1120
-        )
+def make_package(root):
+    bank = root / "bank"
+    images = root / "images"
+    bank.mkdir()
+    images.mkdir()
+    question = {
+        "question": "A sample question?",
+        "subjects": "Physics",
+        "difficulty": "Easy",
+        "option_a": "A",
+        "option_b": "B",
+        "option_c": "C",
+        "option_d": "D",
+        "year": "2025",
+    }
+    digest = hashlib.sha256(question["question"].encode()).hexdigest()
+    with (bank / "neet_pyq.csv").open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=COLUMNS)
+        writer.writeheader()
+        writer.writerow(question)
+    metadata_fields = [
+        "question_id", "csv_row", "question_sha256", "subject",
+        "reference_image", "review_flags",
+    ]
+    with (bank / "question_metadata.csv").open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=metadata_fields)
+        writer.writeheader()
+        writer.writerow({
+            "question_id": "fixture-001", "csv_row": 1,
+            "question_sha256": digest, "subject": "Physics",
+            "reference_image": "fixture.png", "review_flags": "",
+        })
+    image_fields = ["csv_row", "question_id", "question_sha256", "image_path"]
+    with (bank / "image_map.csv").open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=image_fields)
+        writer.writeheader()
+        writer.writerow({
+            "csv_row": 1, "question_id": "fixture-001",
+            "question_sha256": digest, "image_path": "fixture.png",
+        })
+    (images / "fixture.png").write_bytes(b"test image placeholder")
+    return bank, images
 
 
-def test_corrupted_question_and_missing_image_are_rejected(tmp_path):
-    source = DATA_DIR / "question_bank" / "neet"
-    for name in ["neet_pyq.csv", "question_metadata.csv", "image_map.csv"]:
-        shutil.copy(source / name, tmp_path / name)
-    with (tmp_path / "neet_pyq.csv").open(encoding="utf-8-sig", newline="") as f:
-        reader = csv.DictReader(f)
-        fields = reader.fieldnames
-        rows = list(reader)
+def test_valid_package_passes_schema_hash_and_image_checks(tmp_path):
+    bank, images = make_package(tmp_path)
+    questions, metadata = validate_package(bank, images)
+    assert len(questions) == 1
+    assert metadata[1]["question_id"] == "fixture-001"
+
+
+def test_corrupted_question_hash_is_rejected(tmp_path):
+    bank, images = make_package(tmp_path)
+    with (bank / "neet_pyq.csv").open(encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
     rows[0]["question"] += " tampered"
-    with (tmp_path / "neet_pyq.csv").open("w", encoding="utf-8-sig", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=fields)
+    with (bank / "neet_pyq.csv").open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=COLUMNS)
         writer.writeheader()
         writer.writerows(rows)
     with pytest.raises(ValueError, match="hash mismatch"):
-        validate_package(tmp_path, DATA_DIR / "images")
+        validate_package(bank, images)
+
+
+def test_missing_source_image_is_rejected(tmp_path):
+    bank, images = make_package(tmp_path)
+    (images / "fixture.png").unlink()
     with pytest.raises(ValueError, match="Missing or unsafe"):
-        validate_package(source, tmp_path)
+        validate_package(bank, images)

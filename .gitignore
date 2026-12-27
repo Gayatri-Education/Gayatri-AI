@@ -8,9 +8,19 @@ venv/
 env/
 ENV/
 .venv/
+
+# Local data and runtime state (provide NEET package separately)
+data/
+var/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite3
+
 # Local backups and exports
 exports/
 *.local-backup
+
 # IDE and OS files
 .vscode/
 .idea/
@@ -22,10 +32,6 @@ Thumbs.db
 htmlcov/
 node_modules/
 frontend/dist/
-var/
-*.db
-*.db-shm
-*.db-wal
-*.log
 frontend/test-results/
 frontend/playwright-report/
+*.log

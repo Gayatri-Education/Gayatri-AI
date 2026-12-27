@@ -4,15 +4,15 @@ This change implements the first working NEET slice of the plan using the user's
 
 | Plan area | Current implementation |
 | --- | --- |
-| Repository restructure | FastAPI backend, React/Vite/Tailwind frontend, data, scripts, docs; desktop retained in legacy; old chat DB removed from current Git tree |
+| Repository restructure | FastAPI backend, React/Vite/Tailwind frontend, scripts and docs; question-bank data and local databases are provisioned separately and excluded from Git |
 | Schema and auth | SQLAlchemy pilot tables; email/password sessions; separate administrator creation |
-| Real question ingestion | 2,240 uploaded questions and 2,240 images, exact hash and mapping validation, idempotent seeding |
+| Real question ingestion | Importer validates the separately supplied 2,240-question package and its source images; data is not stored in this code repository |
 | Question QA | Preserved metadata/review flags, image viewer, explicit answer-key review with citation and audit |
 | Exam catalog/blueprint | One NEET short-study blueprint: 15 questions, 20 minutes, 5 per subject. Official full-length blueprint research still required |
 | Paper assembly | Random sampling, no repeated question in a paper, immutable snapshots, pool shortage errors |
 | Timed exam flow | Start, autosave, clear, navigate, local flag, resume, server expiry, background finalization, submit |
 | Results | Unscored study review, approved mock negative marking, subject summaries, attempt history |
-| Validation | API/integrity tests, actual dataset importer tests, frontend production build and browser test workflow |
+| Validation | API/integrity tests, fixture-based importer validation, frontend production build and browser test workflow |
 | Deployment | Local setup and container configuration; public deployment, cohort UAT and load testing outstanding |
 | Deferred | LM Studio generation, semantic deduplication/RAG, automated scraping/PDF extraction, topic tags, shared exam slots/percentiles, email notifications, a second exam category |
 
