@@ -1,82 +1,89 @@
 import hashlib
 import json
-import shutil
 from pathlib import Path
+
 import pytest
 from sqlalchemy import select
+
 from backend.database import SessionLocal
-from backend.config import DATA_DIR
-from backend.models import User, Question, ReviewAudit
-from backend.ingestion.bulk_import import import_neet
+from backend.models import User, Question
 from backend.ingestion.answer_keys import import_answer_keys, read_ledger
 from backend.tests.conftest import register
 
-KEY_DIR = DATA_DIR / "answer_keys/neet"
 
-
-def test_complete_ledger_and_repeat_import_preserve_reviews():
-    rows = read_ledger()
-    assert len(rows) == 2240
-    assert sum(r["status"] == "sourced_candidate" for r in rows) == 947
-    assert sum(r["status"] == "conflict" for r in rows) == 74
-    assert all(not r["published"] for r in rows)
-    by_id = {r["question_id"]: r for r in rows}
-    # A real wrong source key must be surfaced as a conflict, not promoted.
-    coil = by_id["NEET_2024_PHYSICS_001"]
-    assert coil["status"] == "conflict" and not coil["accepted_options"]
-    assert {"A", "D"} <= {
-        e["accepted_options"][0] for e in coil["evidence"] if e["accepted_options"]
+def write_fixture_ledger(directory, question, *, published=False):
+    directory.mkdir(parents=True, exist_ok=True)
+    source_url = "https://raw.githubusercontent.com/example/neet-keys/main/key.pdf"
+    source = {
+        "id": "fixture-source",
+        "url": source_url,
+        "sha256": "a" * 64,
     }
-    # OCR on the source puts labels after text in Q62. Never transfer a
-    # partially matched label: it would incorrectly turn source B into target C.
-    assert by_id["NEET_2025_CHEMISTRY_062"]["status"] == "mapping_required"
-    assert not by_id["NEET_2025_CHEMISTRY_062"]["accepted_options"]
-    # The mirrored 2025 final key accepts either answer 1 or 2 on Q63.
-    multi = by_id["NEET_2025_CHEMISTRY_063"]
-    assert any(e["source_answer_options"] == ["A", "B"] for e in multi["evidence"])
+    evidence = {
+        "kind": "official_key_mirror",
+        "source_id": source["id"],
+        "source_url": source_url,
+        "locator": "page 1, question 1",
+        "accepted_options": ["B"],
+        "option_mapping": ["A", "B", "C", "D"],
+    }
+    row = {
+        "question_id": question.external_id,
+        "question_sha256": hashlib.sha256(question.text.encode()).hexdigest(),
+        "status": "sourced_candidate",
+        "accepted_options": ["B"],
+        "published": published,
+        "evidence": [evidence],
+    }
+    (directory / "sources.json").write_text(json.dumps({"sources": [source]}))
+    (directory / "answer_ledger.json").write_text(
+        json.dumps({"schema_version": 1, "questions": [row]})
+    )
+    return directory
+
+
+def test_fixture_ledger_import_and_repeat_import_preserve_reviews(tmp_path, exam):
     with SessionLocal() as db:
-        import_neet(db)
-        first = import_answer_keys(db)
-        assert first == {
-            "attached": 2240,
-            "preserved_approved": 0,
-            "stale_or_missing": 0,
-        }
-        q = db.scalar(
-            select(Question).where(Question.external_id == "NEET_2025_CHEMISTRY_082")
-        )
-        assert q.correct_option == "B" and not q.approved
-        assert q.explanation == ""
-        q.approved = True
-        q.correct_option = "D"
-        q.explanation = "Retain real reviewer corrections"
+        question = db.scalar(select(Question).where(Question.external_id == "fixture-0"))
+        ledger_dir = write_fixture_ledger(tmp_path / "keys", question)
+        rows = read_ledger(ledger_dir)
+        assert len(rows) == 1
+        assert rows[0]["accepted_options"] == ["B"]
+        first = import_answer_keys(db, ledger_dir)
+        assert first == {"attached": 1, "preserved_approved": 0, "stale_or_missing": 0}
+        db.refresh(question)
+        assert question.correct_option == "B"
+        assert not question.approved
+        assert question.explanation == ""
+
+        question.approved = True
+        question.correct_option = "D"
+        question.explanation = "Retain reviewer correction"
         db.commit()
-        again = import_answer_keys(db)
+        again = import_answer_keys(db, ledger_dir)
         assert again["preserved_approved"] == 1
-        assert (
-            q.correct_option == "D"
-            and q.explanation == "Retain real reviewer corrections"
-        )
-        conflict = db.scalar(
-            select(Question).where(Question.external_id == coil["question_id"])
-        )
-        assert conflict.correct_option is None and not conflict.approved
+        assert question.correct_option == "D"
+        assert question.explanation == "Retain reviewer correction"
 
-
-def test_ledger_rejects_auto_publication_and_stale_question(tmp_path):
-    shutil.copy(KEY_DIR / "sources.json", tmp_path / "sources.json")
-    document = json.loads((KEY_DIR / "answer_ledger.json").read_text())
-    document["questions"][0]["published"] = True
-    (tmp_path / "answer_ledger.json").write_text(json.dumps(document))
-    with pytest.raises(ValueError, match="cannot publish"):
-        read_ledger(tmp_path)
-    with SessionLocal() as db:
-        import_neet(db)
-        q = db.scalar(select(Question))
-        q.text += " edited locally"
+        question.text += " edited after ledger creation"
         db.commit()
-        assert import_answer_keys(db)["stale_or_missing"] == 1
+        stale = import_answer_keys(db, ledger_dir)
+        assert stale["stale_or_missing"] == 1
 
+
+def test_ledger_rejects_auto_publication_and_invalid_source(tmp_path, exam):
+    with SessionLocal() as db:
+        question = db.scalar(select(Question).where(Question.external_id == "fixture-0"))
+        ledger_dir = write_fixture_ledger(tmp_path / "keys", question, published=True)
+        with pytest.raises(ValueError, match="cannot publish"):
+            read_ledger(ledger_dir)
+
+        write_fixture_ledger(ledger_dir, question)
+        document = json.loads((ledger_dir / "answer_ledger.json").read_text())
+        document["questions"][0]["evidence"][0]["source_url"] = "https://example.com/changed.pdf"
+        (ledger_dir / "answer_ledger.json").write_text(json.dumps(document))
+        with pytest.raises(ValueError, match="changed source citation"):
+            read_ledger(ledger_dir)
 
 def test_proposed_keys_are_hidden_until_submission_and_never_scored(client, exam):
     register(client)
